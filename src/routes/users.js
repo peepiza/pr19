@@ -1,8 +1,9 @@
 const express = require('express');
 const router = express.Router();
 const { User } = require('../models');
+const { cacheMiddleware, saveToCache, invalidateCache } = require('../middleware/cache');
 
-// POST /api/users - создание пользователя
+// POST
 router.post('/', async (req, res) => {
   try {
     const { first_name, last_name, age } = req.body;
@@ -20,41 +21,52 @@ router.post('/', async (req, res) => {
       updated_at: now
     });
     
-    res.status(201).json({
-      message: 'Пользователь создан',
-      user
-    });
+    await invalidateCache('users:*');
+    
+    res.status(201).json({ message: 'Пользователь создан', user });
   } catch (error) {
     res.status(500).json({ error: error.message });
   }
 });
 
-// GET /api/users - список всех пользователей
-router.get('/', async (req, res) => {
-  try {
-    const users = await User.findAll({
-      order: [['created_at', 'DESC']]
-    });
-    res.json({ count: users.length, users });
-  } catch (error) {
-    res.status(500).json({ error: error.message });
-  }
-});
-
-// GET /api/users/:id - получить пользователя по ID
-router.get('/:id', async (req, res) => {
-  try {
-    const user = await User.findByPk(req.params.id);
-    if (!user) {
-      return res.status(404).json({ error: 'Пользователь не найден' });
+// GET all (с кэшем 60 сек)
+router.get('/', 
+  cacheMiddleware('users', 60),
+  async (req, res) => {
+    try {
+      const users = await User.findAll({ order: [['created_at', 'DESC']] });
+      
+      if (req.cacheKey) {
+        await saveToCache(req.cacheKey, users, req.cacheTTL);
+      }
+      
+      res.json({ source: 'database', count: users.length, users });
+    } catch (error) {
+      res.status(500).json({ error: error.message });
     }
-    res.json({ user });
-  } catch (error) {
-    res.status(500).json({ error: error.message });
-  }
 });
 
-// PATCH /api/users/:id - обновление пользователя
+// GET one (с кэшем 60 сек)
+router.get('/:id',
+  cacheMiddleware('users', 60),
+  async (req, res) => {
+    try {
+      const user = await User.findByPk(req.params.id);
+      if (!user) {
+        return res.status(404).json({ error: 'Пользователь не найден' });
+      }
+      
+      if (req.cacheKey) {
+        await saveToCache(req.cacheKey, user, req.cacheTTL);
+      }
+      
+      res.json({ source: 'database', user });
+    } catch (error) {
+      res.status(500).json({ error: error.message });
+    }
+});
+
+// PATCH
 router.patch('/:id', async (req, res) => {
   try {
     const user = await User.findByPk(req.params.id);
@@ -69,13 +81,15 @@ router.patch('/:id', async (req, res) => {
     user.updated_at = Date.now();
     
     await user.save();
+    await invalidateCache('users:*');
+    
     res.json({ message: 'Пользователь обновлён', user });
   } catch (error) {
     res.status(500).json({ error: error.message });
   }
 });
 
-// DELETE /api/users/:id - удаление пользователя
+// DELETE
 router.delete('/:id', async (req, res) => {
   try {
     const user = await User.findByPk(req.params.id);
@@ -84,6 +98,8 @@ router.delete('/:id', async (req, res) => {
     }
     
     await user.destroy();
+    await invalidateCache('users:*');
+    
     res.json({ message: 'Пользователь удалён', deletedId: req.params.id });
   } catch (error) {
     res.status(500).json({ error: error.message });

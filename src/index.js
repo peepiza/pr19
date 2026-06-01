@@ -1,6 +1,7 @@
 require('dotenv').config();
 const express = require('express');
 const { initDatabase } = require('./models');
+const { initRedis } = require('./middleware/cache');
 const userRoutes = require('./routes/users');
 
 const app = express();
@@ -16,7 +17,7 @@ app.use((req, res, next) => {
 
 app.get('/', (req, res) => {
   res.json({
-    message: 'API работает!',
+    message: 'API работает с Redis кэшированием!',
     endpoints: {
       create: 'POST /api/users',
       getAll: 'GET /api/users',
@@ -40,12 +41,14 @@ app.use((err, req, res, next) => {
 
 const startServer = async () => {
   await initDatabase();
+  await initRedis();
   
   app.listen(PORT, () => {
     console.log(`
     🚀 Сервер запущен!
     📡 Адрес: http://localhost:${PORT}
     📖 API пользователей: http://localhost:${PORT}/api/users
+    🗄️  Кэширование: Redis (TTL: 60 секунд)
     `);
   });
 };
